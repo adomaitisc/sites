@@ -11,12 +11,29 @@ type MinimapSlide = {
 }
 
 type MinimapState = {
-  scrollLeft: number
-  scrollWidth: number
+  trackWidth: number
   viewportWidth: number
   slideSize: number
-  gapSize: number
+  targetOffsets: Array<number>
   slides: Array<MinimapSlide>
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(Math.max(value, min), max)
+}
+
+function findClosestIndex(value: number, values: Array<number>) {
+  if (values.length === 0) {
+    return 0
+  }
+
+  return values.reduce((closestIndex, candidate, index) => {
+    const closestCandidate = values[closestIndex] ?? value
+
+    return Math.abs(candidate - value) < Math.abs(closestCandidate - value)
+      ? index
+      : closestIndex
+  }, 0)
 }
 
 function isTextEditableElement(element: EventTarget | null) {
@@ -45,123 +62,176 @@ function isTextEditableElement(element: EventTarget | null) {
 export function CarouselPage({ itemCount }: CarouselPageProps) {
   const minimapTileWidth = 56
   const minimapTileHeight = (minimapTileWidth * 3) / 4
-  const minimapScrollSettleDelay = 160
+  const springPrecision = 0.1
+  const springStiffness = 320
+  const springDamping = 27
   const items = Array.from({ length: itemCount }, (_, index) => index)
   const [activeIndex, setActiveIndex] = useState(0)
-  const [pendingMinimapIndex, setPendingMinimapIndex] = useState<number | null>(
-    null,
-  )
   const [minimap, setMinimap] = useState<MinimapState>({
-    scrollLeft: 0,
-    scrollWidth: 0,
+    trackWidth: 0,
     viewportWidth: 0,
     slideSize: 0,
-    gapSize: 0,
+    targetOffsets: [],
     slides: [],
   })
-  const viewportRef = useRef<HTMLOListElement | null>(null)
+  const viewportRef = useRef<HTMLDivElement | null>(null)
+  const trackRef = useRef<HTMLOListElement | null>(null)
   const minimapViewportRef = useRef<HTMLDivElement | null>(null)
-  const cardRefs = useRef<Array<HTMLLIElement | null>>([])
-  const minimapSettleTimeoutRef = useRef<number | null>(null)
+  const animationFrameRef = useRef<number | null>(null)
+  const visualCommitFrameRef = useRef<number | null>(null)
+  const previousAnimationTimeRef = useRef<number | null>(null)
+  const currentOffsetRef = useRef(0)
+  const pendingVisualOffsetRef = useRef(0)
+  const targetOffsetRef = useRef(0)
+  const velocityRef = useRef(0)
+  const offsetBoundsRef = useRef({ min: 0, max: 0 })
+  const targetOffsetsRef = useRef<Array<number>>([])
+  const hasMeasuredRef = useRef(false)
   const [minimapViewportWidth, setMinimapViewportWidth] = useState(0)
+  const [currentOffset, setCurrentOffset] = useState(0)
+  const [targetOffset, setTargetOffset] = useState(0)
 
-  const scheduleMinimapSettle = () => {
-    if (minimapSettleTimeoutRef.current !== null) {
-      window.clearTimeout(minimapSettleTimeoutRef.current)
-    }
-
-    minimapSettleTimeoutRef.current = window.setTimeout(() => {
-      minimapSettleTimeoutRef.current = null
-      setPendingMinimapIndex(null)
-    }, minimapScrollSettleDelay)
-  }
-
-  const getCarouselCards = (viewport: HTMLOListElement) =>
-    Array.from(viewport.children).filter(
+  const getCarouselCards = (track: HTMLOListElement) =>
+    Array.from(track.children).filter(
       (child): child is HTMLLIElement =>
         child instanceof HTMLLIElement && child.dataset.card === 'true',
     )
 
-  const syncViewportState = (viewport: HTMLOListElement) => {
-    const cards = getCarouselCards(viewport)
+  const stopSpringAnimation = () => {
+    if (animationFrameRef.current !== null) {
+      window.cancelAnimationFrame(animationFrameRef.current)
+      animationFrameRef.current = null
+    }
+  }
+
+  const applyTrackTransform = (offset: number) => {
+    if (trackRef.current) {
+      trackRef.current.style.transform = `translate3d(${offset}px, 0, 0)`
+    }
+  }
+
+  const scheduleVisualOffsetCommit = (offset: number) => {
+    pendingVisualOffsetRef.current = offset
+    applyTrackTransform(offset)
+
+    if (visualCommitFrameRef.current !== null) {
+      return
+    }
+
+    visualCommitFrameRef.current = window.requestAnimationFrame(() => {
+      visualCommitFrameRef.current = null
+      setCurrentOffset((currentValue) =>
+        Math.abs(currentValue - pendingVisualOffsetRef.current) <
+        springPrecision
+          ? currentValue
+          : pendingVisualOffsetRef.current,
+      )
+    })
+  }
+
+  const updateTargetOffset = (nextOffset: number) => {
+    const clampedOffset = clamp(
+      nextOffset,
+      offsetBoundsRef.current.min,
+      offsetBoundsRef.current.max,
+    )
+
+    targetOffsetRef.current = clampedOffset
+    setTargetOffset((currentTarget) =>
+      Math.abs(currentTarget - clampedOffset) < springPrecision
+        ? currentTarget
+        : clampedOffset,
+    )
+
+    if (targetOffsetsRef.current.length > 0) {
+      setActiveIndex(findClosestIndex(clampedOffset, targetOffsetsRef.current))
+    }
+  }
+
+  const snapToIndex = (index: number) => {
+    const offsets = targetOffsetsRef.current
+
+    if (offsets.length === 0) {
+      return
+    }
+
+    const boundedIndex = clamp(index, 0, offsets.length - 1)
+    setActiveIndex(boundedIndex)
+    updateTargetOffset(offsets[boundedIndex] ?? 0)
+  }
+
+  const syncViewportState = () => {
+    const viewport = viewportRef.current
+    const track = trackRef.current
+
+    if (!viewport || !track) {
+      return
+    }
+
+    const cards = getCarouselCards(track)
 
     if (cards.length === 0) {
       return
     }
 
-    const targetCenter = viewport.scrollLeft + viewport.clientWidth / 2
-    const nextIndex = cards.reduce((closestIndex, card, index) => {
-      const cardCenter = card.offsetLeft + card.offsetWidth / 2
-      const closestCardCenter =
-        cards[closestIndex].offsetLeft + cards[closestIndex].offsetWidth / 2
-      const distance = Math.abs(cardCenter - targetCenter)
-      const closestDistance = Math.abs(closestCardCenter - targetCenter)
+    const viewportWidth = viewport.clientWidth
+    const trackWidth = track.scrollWidth
+    const minTranslate = Math.min(0, viewportWidth - trackWidth)
+    const maxTranslate = 0
+    const targetOffsets = cards.map((card) =>
+      clamp(
+        viewportWidth / 2 - (card.offsetLeft + card.offsetWidth / 2),
+        minTranslate,
+        maxTranslate,
+      ),
+    )
+    const boundedMinOffset = Math.min(...targetOffsets)
+    const boundedMaxOffset = Math.max(...targetOffsets)
 
-      if (index === 0 || distance < closestDistance) {
-        return index
-      }
-
-      return closestIndex
-    }, 0)
+    offsetBoundsRef.current = {
+      min: boundedMinOffset,
+      max: boundedMaxOffset,
+    }
+    targetOffsetsRef.current = targetOffsets
 
     setActiveIndex((currentIndex) =>
-      currentIndex === nextIndex ? currentIndex : nextIndex,
+      clamp(currentIndex, 0, Math.max(cards.length - 1, 0)),
     )
 
     setMinimap({
-      scrollLeft: viewport.scrollLeft,
-      scrollWidth: viewport.scrollWidth,
-      viewportWidth: viewport.clientWidth,
+      trackWidth,
+      viewportWidth,
       slideSize: cards[0]?.offsetWidth ?? 0,
-      gapSize:
-        cards.length > 1
-          ? cards[1].offsetLeft - cards[0].offsetLeft - cards[0].offsetWidth
-          : 0,
+      targetOffsets,
       slides: cards.map((card) => ({
-        left: (card.offsetLeft / viewport.scrollWidth) * 100,
-        width: (card.offsetWidth / viewport.scrollWidth) * 100,
+        left: trackWidth === 0 ? 0 : (card.offsetLeft / trackWidth) * 100,
+        width: trackWidth === 0 ? 0 : (card.offsetWidth / trackWidth) * 100,
       })),
     })
-  }
 
-  const scrollToIndex = (index: number) => {
-    const boundedIndex = Math.min(Math.max(index, 0), items.length - 1)
-    const viewport = viewportRef.current
-    const card = cardRefs.current[boundedIndex]
-
-    if (!viewport || !card) {
+    if (!hasMeasuredRef.current) {
       return
     }
 
-    const targetLeft =
-      card.offsetLeft - (viewport.clientWidth - card.offsetWidth) / 2
+    const clampedCurrentOffset = clamp(
+      currentOffsetRef.current,
+      boundedMinOffset,
+      boundedMaxOffset,
+    )
+    const clampedTargetOffset = clamp(
+      targetOffsetRef.current,
+      boundedMinOffset,
+      boundedMaxOffset,
+    )
 
-    if (Math.abs(viewport.scrollLeft - targetLeft) < 1) {
-      setPendingMinimapIndex(null)
-      setActiveIndex(boundedIndex)
-      return
+    if (Math.abs(clampedCurrentOffset - currentOffsetRef.current) >= 0.01) {
+      currentOffsetRef.current = clampedCurrentOffset
+      scheduleVisualOffsetCommit(clampedCurrentOffset)
     }
 
-    setPendingMinimapIndex(boundedIndex)
-    scheduleMinimapSettle()
-
-    viewport.scrollTo({
-      left: targetLeft,
-      behavior: 'smooth',
-    })
-  }
-
-  const handleScroll = () => {
-    const viewport = viewportRef.current
-
-    if (!viewport) {
-      return
-    }
-
-    syncViewportState(viewport)
-
-    if (pendingMinimapIndex !== null) {
-      scheduleMinimapSettle()
+    if (Math.abs(clampedTargetOffset - targetOffsetRef.current) >= 0.01) {
+      targetOffsetRef.current = clampedTargetOffset
+      setTargetOffset(clampedTargetOffset)
     }
   }
 
@@ -176,40 +246,40 @@ export function CarouselPage({ itemCount }: CarouselPageProps) {
   }
 
   useEffect(() => {
-    cardRefs.current = cardRefs.current.slice(0, items.length)
-    setActiveIndex((currentIndex) => Math.min(currentIndex, items.length - 1))
-    setPendingMinimapIndex((currentIndex) =>
-      currentIndex === null
-        ? currentIndex
-        : Math.min(currentIndex, items.length - 1),
+    setActiveIndex((currentIndex) =>
+      items.length === 0 ? 0 : Math.min(currentIndex, items.length - 1),
     )
   }, [items.length])
 
   useEffect(() => {
     return () => {
-      if (minimapSettleTimeoutRef.current !== null) {
-        window.clearTimeout(minimapSettleTimeoutRef.current)
+      stopSpringAnimation()
+
+      if (visualCommitFrameRef.current !== null) {
+        window.cancelAnimationFrame(visualCommitFrameRef.current)
       }
     }
   }, [])
 
   useEffect(() => {
     const viewport = viewportRef.current
+    const track = trackRef.current
 
-    if (!viewport) {
+    if (!viewport || !track) {
       return
     }
 
     const sync = () => {
-      syncViewportState(viewport)
+      syncViewportState()
     }
 
     sync()
 
     const resizeObserver = new ResizeObserver(sync)
     resizeObserver.observe(viewport)
+    resizeObserver.observe(track)
 
-    getCarouselCards(viewport).forEach((card) => {
+    getCarouselCards(track).forEach((card) => {
       resizeObserver.observe(card)
     })
 
@@ -220,12 +290,7 @@ export function CarouselPage({ itemCount }: CarouselPageProps) {
 
   useEffect(() => {
     const syncMeasurements = () => {
-      const viewport = viewportRef.current
-
-      if (viewport) {
-        syncViewportState(viewport)
-      }
-
+      syncViewportState()
       syncMinimapViewportWidth()
     }
 
@@ -240,14 +305,6 @@ export function CarouselPage({ itemCount }: CarouselPageProps) {
     }
   }, [items.length])
 
-  const minimapThumbWidth =
-    minimap.scrollWidth === 0
-      ? 0
-      : (minimap.viewportWidth / minimap.scrollWidth) * 100
-  const minimapThumbLeft =
-    minimap.scrollWidth === 0
-      ? 0
-      : (minimap.scrollLeft / minimap.scrollWidth) * 100
   useEffect(() => {
     const minimapViewport = minimapViewportRef.current
 
@@ -269,15 +326,96 @@ export function CarouselPage({ itemCount }: CarouselPageProps) {
     }
   }, [items.length])
 
+  useEffect(() => {
+    const offsets = minimap.targetOffsets
+
+    if (offsets.length === 0) {
+      return
+    }
+
+    if (!hasMeasuredRef.current) {
+      hasMeasuredRef.current = true
+      const initialOffset =
+        offsets[clamp(activeIndex, 0, offsets.length - 1)] ?? 0
+
+      currentOffsetRef.current = initialOffset
+      pendingVisualOffsetRef.current = initialOffset
+      targetOffsetRef.current = initialOffset
+      velocityRef.current = 0
+      previousAnimationTimeRef.current = null
+      setCurrentOffset(initialOffset)
+      setTargetOffset(initialOffset)
+      applyTrackTransform(initialOffset)
+    }
+  }, [activeIndex, minimap.targetOffsets])
+
+  useEffect(() => {
+    if (!hasMeasuredRef.current) {
+      return
+    }
+
+    if (
+      Math.abs(targetOffsetRef.current - currentOffsetRef.current) <
+        springPrecision &&
+      Math.abs(velocityRef.current) < springPrecision
+    ) {
+      currentOffsetRef.current = targetOffsetRef.current
+      velocityRef.current = 0
+      scheduleVisualOffsetCommit(targetOffsetRef.current)
+      return
+    }
+
+    stopSpringAnimation()
+    previousAnimationTimeRef.current = null
+
+    const step = (time: number) => {
+      const previousTime = previousAnimationTimeRef.current ?? time
+      const deltaSeconds = Math.min((time - previousTime) / 1000, 0.064)
+      const displacement = targetOffsetRef.current - currentOffsetRef.current
+      const acceleration =
+        displacement * springStiffness - velocityRef.current * springDamping
+      const nextVelocity = velocityRef.current + acceleration * deltaSeconds
+      const nextOffset = currentOffsetRef.current + nextVelocity * deltaSeconds
+
+      previousAnimationTimeRef.current = time
+
+      if (
+        Math.abs(targetOffsetRef.current - nextOffset) < springPrecision &&
+        Math.abs(nextVelocity) < springPrecision
+      ) {
+        currentOffsetRef.current = targetOffsetRef.current
+        velocityRef.current = 0
+        setCurrentOffset(targetOffsetRef.current)
+        animationFrameRef.current = null
+        return
+      }
+
+      currentOffsetRef.current = nextOffset
+      velocityRef.current = nextVelocity
+      scheduleVisualOffsetCommit(nextOffset)
+      animationFrameRef.current = window.requestAnimationFrame(step)
+    }
+
+    animationFrameRef.current = window.requestAnimationFrame(step)
+
+    return stopSpringAnimation
+  }, [springDamping, springStiffness, targetOffset])
+
+  const maxScroll = Math.max(minimap.trackWidth - minimap.viewportWidth, 0)
+  const virtualScrollLeft = clamp(-currentOffset, 0, maxScroll)
+  const minimapThumbWidth =
+    minimap.trackWidth === 0
+      ? 0
+      : (minimap.viewportWidth / minimap.trackWidth) * 100
+  const minimapThumbLeft =
+    minimap.trackWidth === 0
+      ? 0
+      : (virtualScrollLeft / minimap.trackWidth) * 100
   const minimapTrackWidth =
-    minimap.scrollWidth > 0 && minimap.slideSize > 0
-      ? (minimap.scrollWidth / minimap.slideSize) * minimapTileWidth
+    minimap.trackWidth > 0 && minimap.slideSize > 0
+      ? (minimap.trackWidth / minimap.slideSize) * minimapTileWidth
       : minimapViewportWidth
-  const minimapRailPadding =
-    minimap.slideSize > 0
-      ? (minimap.gapSize / minimap.slideSize) * minimapTileWidth
-      : 0
-  const minimapRailHeight = minimapTileHeight + minimapRailPadding * 2
+  const minimapRailHeight = minimapTileHeight
   const minimapThumbWidthPx = (minimapThumbWidth / 100) * minimapTrackWidth
   const minimapThumbLeftPx = (minimapThumbLeft / 100) * minimapTrackWidth
   const minimapWindowLeft =
@@ -285,13 +423,8 @@ export function CarouselPage({ itemCount }: CarouselPageProps) {
       ? (minimapViewportWidth - minimapThumbWidthPx) / 2
       : 0
   const minimapTrackOffset = minimapWindowLeft - minimapThumbLeftPx
-  const isMinimapSettling = pendingMinimapIndex !== null
-  const minimapActiveIndex = pendingMinimapIndex ?? activeIndex
 
-  const handleArrowNavigation = (
-    event: KeyboardEvent,
-    direction: -1 | 1,
-  ) => {
+  const handleArrowNavigation = (event: KeyboardEvent, direction: -1 | 1) => {
     if (
       isTextEditableElement(event.target) ||
       isTextEditableElement(document.activeElement)
@@ -299,10 +432,12 @@ export function CarouselPage({ itemCount }: CarouselPageProps) {
       return
     }
 
-    scrollToIndex(activeIndex + direction)
+    snapToIndex(activeIndex + direction)
   }
 
-  const handleMinimapPointerDown = (event: React.PointerEvent<HTMLButtonElement>) => {
+  const handleMinimapPointerDown = (
+    event: React.PointerEvent<HTMLButtonElement>,
+  ) => {
     // Keep keyboard focus styles for tab navigation, but avoid leaving a
     // pointer-clicked minimap button focused when arrow navigation starts.
     event.preventDefault()
@@ -317,7 +452,7 @@ export function CarouselPage({ itemCount }: CarouselPageProps) {
   })
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-hidden py-4 [--slide-gap:1rem] [--slide-size:min(80vw,56rem)] [--viewport-inset:1rem] sm:py-6 sm:[--slide-gap:1.5rem] sm:[--viewport-inset:1.5rem]">
+    <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden py-4 [--slide-gap:1rem] [--slide-size:min(80vw,56rem)] [--viewport-inset:1rem] sm:py-6 sm:[--slide-gap:1.5rem] sm:[--viewport-inset:1.5rem]">
       <h1 id="carousel-heading" className="sr-only">
         Carousel
       </h1>
@@ -325,49 +460,48 @@ export function CarouselPage({ itemCount }: CarouselPageProps) {
         aria-labelledby="carousel-heading"
         className="flex min-h-0 flex-1 flex-col"
       >
-        <ol
-          ref={viewportRef}
-          className="no-scrollbar m-0 flex min-h-0 flex-1 w-full list-none snap-x snap-mandatory items-stretch gap-[var(--slide-gap)] overflow-x-auto p-0 pb-1 scroll-smooth"
-          onScroll={handleScroll}
-          style={{
-            paddingInline:
-              'max(var(--viewport-inset), calc((100% - var(--slide-size)) / 2))',
-          }}
-        >
-          {items.map((item) => (
+        <div ref={viewportRef} className="min-h-0 flex-1 overflow-hidden">
+          <ol
+            ref={trackRef}
+            className="m-0 flex h-full w-full list-none items-stretch gap-[var(--slide-gap)] p-0 pb-1 will-change-transform"
+            style={{
+              paddingInline:
+                'max(var(--viewport-inset), calc((100% - var(--slide-size)) / 2))',
+            }}
+          >
+            {items.map((item) => (
+              <li
+                key={item}
+                id={`carousel-card-${item}`}
+                data-card="true"
+                className="grid h-full shrink-0 basis-[var(--slide-size)] grid-rows-[auto_minmax(0,1fr)]"
+                aria-current={item === activeIndex ? 'true' : undefined}
+              >
+                <header className="mb-2 flex shrink-0 items-center justify-between text-[0.65rem] uppercase tracking-[0.18em] text-neutral-500">
+                  <span>Carousel</span>
+                  <span>
+                    {item + 1}/{items.length}
+                  </span>
+                </header>
+                <div className="min-h-0 aspect-4/3 h-full border border-neutral-300 bg-neutral-100" />
+              </li>
+            ))}
             <li
-              key={item}
-              id={`carousel-card-${item}`}
-              ref={(element) => {
-                cardRefs.current[item] = element
-              }}
-              data-card="true"
-              className="grid h-full shrink-0 basis-[var(--slide-size)] snap-center grid-rows-[auto_minmax(0,1fr)]"
-              aria-current={item === activeIndex ? 'true' : undefined}
-            >
-              <header className="mb-2 flex shrink-0 items-center justify-between text-[0.65rem] uppercase tracking-[0.18em] text-neutral-500">
-                <span>Carousel</span>
-                <span>
-                  {item + 1}/{items.length}
-                </span>
-              </header>
-              <div className="min-h-0 aspect-square h-full w-full max-h-full border border-neutral-300 bg-neutral-100" />
-            </li>
-          ))}
-        </ol>
+              aria-hidden="true"
+              className="pointer-events-none h-full shrink-0 basis-[var(--slide-size)] opacity-0"
+            />
+          </ol>
+        </div>
       </section>
 
       <nav
         aria-labelledby="carousel-minimap-heading"
-        className="shrink-0 px-[var(--viewport-inset)] pt-4"
+        className="relative left-1/2 shrink-0 w-screen -translate-x-1/2 pt-4"
       >
         <h2 id="carousel-minimap-heading" className="sr-only">
           Minimap
         </h2>
-        <div
-          ref={minimapViewportRef}
-          className="relative overflow-hidden bg-neutral-100 ring-1 ring-neutral-300"
-        >
+        <div ref={minimapViewportRef} className="relative overflow-hidden">
           <div
             className="relative"
             style={{
@@ -381,19 +515,13 @@ export function CarouselPage({ itemCount }: CarouselPageProps) {
                 key={index}
                 type="button"
                 onPointerDown={handleMinimapPointerDown}
-                onClick={() => scrollToIndex(index)}
+                onClick={() => snapToIndex(index)}
                 aria-label={`Go to item ${index + 1}`}
-                aria-pressed={index === minimapActiveIndex}
-                className={`absolute top-1/2 border -translate-y-1/2 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black ${
-                  index === minimapActiveIndex
-                    ? 'border-neutral-400 bg-neutral-200'
-                    : 'border-neutral-300 bg-white'
-                } ${
-                  isMinimapSettling
-                    ? 'cursor-pointer'
-                    : index === minimapActiveIndex
-                      ? 'cursor-pointer hover:bg-blue-200'
-                      : 'cursor-pointer hover:bg-neutral-100'
+                aria-pressed={index === activeIndex}
+                className={`absolute top-0 cursor-pointer border transition-colors hover:border-neutral-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black ${
+                  index === activeIndex
+                    ? 'border-blue-500 bg-blue-200'
+                    : 'border-neutral-300 bg-neutral-100'
                 }`}
                 style={{
                   left: `${slide.left}%`,
