@@ -1,7 +1,3 @@
-# shadcn instructions
+# UI components
 
-Use the latest version of Shadcn to install new components, like this command to add a button component:
-
-```bash
-pnpm dlx shadcn@latest add button
-```
+Use [@base-ui/react](https://base-ui.com/react) for interactive primitives. Prefer imports from `@base-ui/react/...` and small wrappers under `src/components/ui/` when you need app-specific styling. Do not add the Shadcn CLI or new shadcn-generated components.

@@ -50,15 +50,9 @@ bun --bun run check
 ```
 
 
-## Shadcn
+## UI components
 
-Add components using the latest version of [Shadcn](https://ui.shadcn.com/).
-
-```bash
-pnpm dlx shadcn@latest add button
-```
-
-
+This project uses [Base UI](https://base-ui.com/react) for accessible primitives. Compose them in `src/components/ui/` or feature folders as needed.
 
 ## Routing
 

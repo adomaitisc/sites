@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { CarouselPage } from '../components/carousel-page'
+import { SandboxGallery } from '../components/sandbox-gallery'
 
 export const Route = createFileRoute('/$count')({
   component: CountRoute,
@@ -11,5 +11,5 @@ function CountRoute() {
   const itemCount =
     Number.isFinite(parsedCount) && parsedCount > 0 ? parsedCount : 1
 
-  return <CarouselPage itemCount={itemCount} />
+  return <SandboxGallery itemCount={itemCount} />
 }
