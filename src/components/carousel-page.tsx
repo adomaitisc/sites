@@ -1,11 +1,26 @@
 import { useEffect, useRef, useState } from 'react'
 import { useHotkey } from '@tanstack/react-hotkeys'
 
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '#/components/ui/tooltip'
+
 type CarouselPageProps = {
   itemCount: number
 }
 
-type MinimapSlide = {
+type CarouselItem = {
+  id: string
+  index: number
+  label: string
+}
+
+type MeasuredMinimapSlide = {
+  id: string
+  label: string
   left: number
   width: number
 }
@@ -15,7 +30,7 @@ type MinimapState = {
   viewportWidth: number
   slideSize: number
   targetOffsets: Array<number>
-  slides: Array<MinimapSlide>
+  slides: Array<MeasuredMinimapSlide>
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -59,13 +74,80 @@ function isTextEditableElement(element: EventTarget | null) {
   )
 }
 
+const itemNameAdjectives = [
+  'Amber',
+  'Azure',
+  'Bright',
+  'Cinder',
+  'Copper',
+  'Crimson',
+  'Golden',
+  'Hidden',
+  'Ivory',
+  'Jade',
+  'Lunar',
+  'Misty',
+  'Nova',
+  'Obsidian',
+  'Quiet',
+  'Radiant',
+  'Silver',
+  'Solar',
+  'Velvet',
+  'Verdant',
+] as const
+
+const itemNameNouns = [
+  'Atlas',
+  'Beacon',
+  'Bloom',
+  'Comet',
+  'Crest',
+  'Drift',
+  'Ember',
+  'Field',
+  'Grove',
+  'Harbor',
+  'Horizon',
+  'Junction',
+  'Lantern',
+  'Meadow',
+  'Orbit',
+  'Passage',
+  'Summit',
+  'Tide',
+  'Vale',
+  'Vista',
+] as const
+
+function createItemLabel(index: number) {
+  const adjective = itemNameAdjectives[index % itemNameAdjectives.length]
+  const noun =
+    itemNameNouns[
+      Math.floor(index / itemNameAdjectives.length) % itemNameNouns.length
+    ]
+  const cycle =
+    Math.floor(index / (itemNameAdjectives.length * itemNameNouns.length)) + 1
+  const baseLabel = `${adjective} ${noun}`
+
+  return cycle === 1 ? baseLabel : `${baseLabel} ${cycle}`
+}
+
+function createCarouselItems(itemCount: number): Array<CarouselItem> {
+  return Array.from({ length: itemCount }, (_, index) => ({
+    id: `item-${index + 1}`,
+    index,
+    label: createItemLabel(index),
+  }))
+}
+
 export function CarouselPage({ itemCount }: CarouselPageProps) {
   const minimapTileWidth = 56
   const minimapTileHeight = (minimapTileWidth * 3) / 4
   const springPrecision = 0.1
   const springStiffness = 320
   const springDamping = 27
-  const items = Array.from({ length: itemCount }, (_, index) => index)
+  const items = createCarouselItems(itemCount)
   const [activeIndex, setActiveIndex] = useState(0)
   const [minimap, setMinimap] = useState<MinimapState>({
     trackWidth: 0,
@@ -90,6 +172,7 @@ export function CarouselPage({ itemCount }: CarouselPageProps) {
   const [minimapViewportWidth, setMinimapViewportWidth] = useState(0)
   const [currentOffset, setCurrentOffset] = useState(0)
   const [targetOffset, setTargetOffset] = useState(0)
+  const [minimapTooltipsDisabled, setMinimapTooltipsDisabled] = useState(false)
 
   const getCarouselCards = (track: HTMLOListElement) =>
     Array.from(track.children).filter(
@@ -169,8 +252,9 @@ export function CarouselPage({ itemCount }: CarouselPageProps) {
     }
 
     const cards = getCarouselCards(track)
+    const measuredItems = items.slice(0, cards.length)
 
-    if (cards.length === 0) {
+    if (measuredItems.length === 0) {
       return
     }
 
@@ -195,7 +279,7 @@ export function CarouselPage({ itemCount }: CarouselPageProps) {
     targetOffsetsRef.current = targetOffsets
 
     setActiveIndex((currentIndex) =>
-      clamp(currentIndex, 0, Math.max(cards.length - 1, 0)),
+      clamp(currentIndex, 0, Math.max(measuredItems.length - 1, 0)),
     )
 
     setMinimap({
@@ -203,7 +287,9 @@ export function CarouselPage({ itemCount }: CarouselPageProps) {
       viewportWidth,
       slideSize: cards[0]?.offsetWidth ?? 0,
       targetOffsets,
-      slides: cards.map((card) => ({
+      slides: cards.map((card, index) => ({
+        id: measuredItems[index]?.id ?? `item-${index + 1}`,
+        label: measuredItems[index]?.label ?? `Item ${index + 1}`,
         left: trackWidth === 0 ? 0 : (card.offsetLeft / trackWidth) * 100,
         width: trackWidth === 0 ? 0 : (card.offsetWidth / trackWidth) * 100,
       })),
@@ -432,7 +518,14 @@ export function CarouselPage({ itemCount }: CarouselPageProps) {
       return
     }
 
+    setMinimapTooltipsDisabled(true)
     snapToIndex(activeIndex + direction)
+  }
+
+  const enableMinimapTooltips = () => {
+    setMinimapTooltipsDisabled((currentValue) =>
+      currentValue ? false : currentValue,
+    )
   }
 
   const handleMinimapPointerDown = (
@@ -452,7 +545,7 @@ export function CarouselPage({ itemCount }: CarouselPageProps) {
   })
 
   return (
-    <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden py-4 [--slide-gap:1rem] [--slide-size:min(80vw,56rem)] [--viewport-inset:1rem] sm:py-6 sm:[--slide-gap:1.5rem] sm:[--viewport-inset:1.5rem]">
+    <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden py-4 [--slide-gap:1.5rem] [--slide-size:min(80vw,56rem)] [--viewport-inset:1rem] sm:py-6 sm:[--slide-gap:2.25rem] sm:[--viewport-inset:1.5rem]">
       <h1 id="carousel-heading" className="sr-only">
         Carousel
       </h1>
@@ -471,16 +564,16 @@ export function CarouselPage({ itemCount }: CarouselPageProps) {
           >
             {items.map((item) => (
               <li
-                key={item}
-                id={`carousel-card-${item}`}
+                key={item.id}
+                id={`carousel-card-${item.id}`}
                 data-card="true"
                 className="grid h-full shrink-0 basis-[var(--slide-size)] grid-rows-[auto_minmax(0,1fr)]"
-                aria-current={item === activeIndex ? 'true' : undefined}
+                aria-current={item.index === activeIndex ? 'true' : undefined}
               >
-                <header className="mb-2 flex shrink-0 items-center justify-between text-[0.65rem] uppercase tracking-[0.18em] text-neutral-500">
-                  <span>Carousel</span>
+                <header className="mb-2 flex shrink-0 items-center justify-between text-[0.65rem] uppercase tracking-wide text-neutral-500">
+                  <span>{item.label}</span>
                   <span>
-                    {item + 1}/{items.length}
+                    {item.index + 1}/{items.length}
                   </span>
                 </header>
                 <div className="min-h-0 aspect-4/3 h-full border border-neutral-300 bg-neutral-100" />
@@ -497,6 +590,8 @@ export function CarouselPage({ itemCount }: CarouselPageProps) {
       <nav
         aria-labelledby="carousel-minimap-heading"
         className="relative left-1/2 shrink-0 w-screen -translate-x-1/2 pt-4"
+        onPointerEnter={enableMinimapTooltips}
+        onPointerMove={enableMinimapTooltips}
       >
         <h2 id="carousel-minimap-heading" className="sr-only">
           Minimap
@@ -510,26 +605,40 @@ export function CarouselPage({ itemCount }: CarouselPageProps) {
               transform: `translateX(${minimapTrackOffset}px)`,
             }}
           >
-            {minimap.slides.map((slide, index) => (
-              <button
-                key={index}
-                type="button"
-                onPointerDown={handleMinimapPointerDown}
-                onClick={() => snapToIndex(index)}
-                aria-label={`Go to item ${index + 1}`}
-                aria-pressed={index === activeIndex}
-                className={`absolute top-0 cursor-pointer border transition-colors hover:border-neutral-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black ${
-                  index === activeIndex
-                    ? 'border-blue-500 bg-blue-200'
-                    : 'border-neutral-300 bg-neutral-100'
-                }`}
-                style={{
-                  left: `${slide.left}%`,
-                  width: `${slide.width}%`,
-                  height: `${minimapTileHeight}px`,
-                }}
-              />
-            ))}
+            <TooltipProvider delay={0}>
+              {minimap.slides.map((slide, index) => (
+                <Tooltip key={slide.id} disabled={minimapTooltipsDisabled}>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        className={`absolute top-0 cursor-pointer border transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black ${
+                          minimapTooltipsDisabled
+                            ? ''
+                            : 'hover:border-neutral-500 '
+                        }${
+                          index === activeIndex
+                            ? 'border-blue-500 bg-blue-200'
+                            : 'border-neutral-300 bg-neutral-100'
+                        }`}
+                        style={{
+                          left: `${slide.left}%`,
+                          width: `${slide.width}%`,
+                          height: `${minimapTileHeight}px`,
+                        }}
+                      />
+                    }
+                    onPointerDown={handleMinimapPointerDown}
+                    onClick={() => snapToIndex(index)}
+                    aria-label={`Go to ${slide.label}`}
+                    aria-pressed={index === activeIndex}
+                    delay={80}
+                    disabled={minimapTooltipsDisabled}
+                  />
+                  <TooltipContent>{slide.label}</TooltipContent>
+                </Tooltip>
+              ))}
+            </TooltipProvider>
           </div>
           <div
             aria-hidden="true"
