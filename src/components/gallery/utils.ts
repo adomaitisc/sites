@@ -1,8 +1,13 @@
-import type { MinimapState, SandboxItem, SandboxMinimapLayout } from './types'
+import type { Engine } from '#/lib/engine/engine'
+import { clamp } from '#/lib/engine/utils'
+import type {
+  MinimapState,
+  GallerySlide,
+  MinimapLayout,
+  MinimapStaticLayout,
+} from './types'
 
-export function clamp(value: number, min: number, max: number) {
-  return Math.min(Math.max(value, min), max)
-}
+export { clamp } from '#/lib/engine/utils'
 
 export function findClosestIndex(value: number, values: Array<number>) {
   if (values.length === 0) {
@@ -100,53 +105,108 @@ export function createItemLabel(index: number) {
   return cycle === 1 ? baseLabel : `${baseLabel} ${cycle}`
 }
 
-export function createSandboxItems(itemCount: number): Array<SandboxItem> {
+export function createGallerySlides(itemCount: number): Array<GallerySlide> {
   return Array.from({ length: itemCount }, (_, index) => ({
-    id: `sandbox-${index + 1}`,
+    id: `slide-${index + 1}`,
     index,
     label: createItemLabel(index),
   }))
 }
 
-export function computeSandboxMinimapLayout(
+export function computeMinimapStaticLayout(
   minimap: MinimapState,
-  currentOffset: number,
   viewportWidthPx: number,
   tileWidthPx: number,
-): SandboxMinimapLayout {
+): MinimapStaticLayout {
   const segmentHeightPx = (tileWidthPx * 3) / 4
-  const maxScroll = Math.max(minimap.trackWidth - minimap.viewportWidth, 0)
-  const virtualScrollLeft = clamp(-currentOffset, 0, maxScroll)
-  const thumbWidthPercent =
-    minimap.trackWidth === 0
-      ? 0
-      : (minimap.viewportWidth / minimap.trackWidth) * 100
-  const thumbLeftPercent =
-    minimap.trackWidth === 0
-      ? 0
-      : (virtualScrollLeft / minimap.trackWidth) * 100
   const trackWidthPx =
     minimap.trackWidth > 0 && minimap.slideSize > 0
       ? (minimap.trackWidth / minimap.slideSize) * tileWidthPx
       : viewportWidthPx
+  const thumbWidthPercent =
+    minimap.trackWidth === 0
+      ? 0
+      : (minimap.viewportWidth / minimap.trackWidth) * 100
   const thumbOverlayWidthPx = (thumbWidthPercent / 100) * trackWidthPx
-  const thumbLeftOnTrackPx = (thumbLeftPercent / 100) * trackWidthPx
   const thumbOverlayLeftPx =
     viewportWidthPx > 0 ? (viewportWidthPx - thumbOverlayWidthPx) / 2 : 0
-  const trackOffsetPx = thumbOverlayLeftPx - thumbLeftOnTrackPx
 
   return {
     segmentHeightPx,
     trackWidthPx,
-    trackOffsetPx,
     thumbOverlayLeftPx,
     thumbOverlayWidthPx,
   }
 }
 
-export function getSandboxSlides(track: HTMLOListElement) {
+export function computeMinimapLayout(
+  minimap: MinimapState,
+  currentOffset: number,
+  viewportWidthPx: number,
+  tileWidthPx: number,
+): MinimapLayout {
+  const base = computeMinimapStaticLayout(
+    minimap,
+    viewportWidthPx,
+    tileWidthPx,
+  )
+  const maxScroll = Math.max(minimap.trackWidth - minimap.viewportWidth, 0)
+  const virtualScrollLeft = clamp(-currentOffset, 0, maxScroll)
+  const thumbLeftPercent =
+    minimap.trackWidth === 0
+      ? 0
+      : (virtualScrollLeft / minimap.trackWidth) * 100
+  const thumbLeftOnTrackPx = (thumbLeftPercent / 100) * base.trackWidthPx
+  const trackOffsetPx = base.thumbOverlayLeftPx - thumbLeftOnTrackPx
+
+  return {
+    ...base,
+    trackOffsetPx,
+  }
+}
+
+/** Imperative minimap track motion only (translateX); thumb overlay stays React-driven. */
+export function applyMinimapTrackMotion(
+  minimap: MinimapState,
+  currentOffset: number,
+  viewportWidthPx: number,
+  tileWidthPx: number,
+  trackElement: HTMLElement | null,
+) {
+  if (!trackElement) {
+    return
+  }
+
+  const { trackOffsetPx } = computeMinimapLayout(
+    minimap,
+    currentOffset,
+    viewportWidthPx,
+    tileWidthPx,
+  )
+  trackElement.style.transform = `translateX(${trackOffsetPx}px)`
+}
+
+/** Sync minimap rail transform from the shared engine (single camera source). */
+export function applyMinimapTrackMotionFromEngine(
+  engine: Engine,
+  minimap: MinimapState,
+  viewportWidthPx: number,
+  tileWidthPx: number,
+  trackElement: HTMLElement | null,
+) {
+  applyMinimapTrackMotion(
+    minimap,
+    engine.state.x,
+    viewportWidthPx,
+    tileWidthPx,
+    trackElement,
+  )
+}
+
+export function getGallerySlides(track: HTMLOListElement) {
   return Array.from(track.children).filter(
     (child): child is HTMLLIElement =>
-      child instanceof HTMLLIElement && child.dataset.sandbox === 'true',
+      child instanceof HTMLLIElement &&
+      child.dataset.gallerySlide === 'true',
   )
 }

@@ -1,8 +1,8 @@
-export type SandboxGalleryProps = {
+export type ViewProps = {
   itemCount: number
 }
 
-export type SandboxItem = {
+export type GallerySlide = {
   id: string
   index: number
   label: string
@@ -24,10 +24,13 @@ export type MinimapState = {
 }
 
 /** Derived pixel layout for the minimap rail and viewport thumb. */
-export type SandboxMinimapLayout = {
+export type MinimapLayout = {
   segmentHeightPx: number
   trackWidthPx: number
   trackOffsetPx: number
   thumbOverlayLeftPx: number
   thumbOverlayWidthPx: number
 }
+
+/** Offset-independent minimap chrome; live track translate comes from the engine (imperative). */
+export type MinimapStaticLayout = Omit<MinimapLayout, 'trackOffsetPx'>
