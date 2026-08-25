@@ -1,4 +1,4 @@
-import type { PointerEvent } from 'react'
+import type { ComponentType, PointerEvent } from 'react'
 import { memo, useCallback } from 'react'
 
 import {
@@ -7,25 +7,40 @@ import {
   TooltipTrigger,
 } from '#/components/ui/tooltip'
 
-import { Plus } from 'lucide-react'
-
 import type { MeasuredMinimapSlide } from './types'
 
-/** Up to two glyphs from the slide label (e.g. "Amber Atlas" → "AA"). */
-function initialsFromLabel(label: string): string {
-  const parts = label.trim().split(/\s+/).filter(Boolean)
-  if (parts.length === 0) {
-    return '?'
+/** Reference canvas slides are designed against; the thumbnail scales a live render of the slide down to fit. */
+const PREVIEW_WIDTH = 1280
+const PREVIEW_HEIGHT = 720
+
+type SlidePreviewProps = {
+  Component: ComponentType
+  widthPx: number
+  heightPx: number
+}
+
+function SlidePreview({ Component, widthPx, heightPx }: SlidePreviewProps) {
+  if (widthPx <= 0 || heightPx <= 0) {
+    return null
   }
-  if (parts.length === 1) {
-    const w = parts[0] ?? ''
-    const letters = w.replace(/[^a-zA-Z0-9]/g, '')
-    const pair = letters.slice(0, 2)
-    return (pair || '?').toUpperCase()
-  }
-  const a = parts[0]?.match(/[a-zA-Z0-9]/)?.[0] ?? ''
-  const b = parts[1]?.match(/[a-zA-Z0-9]/)?.[0] ?? ''
-  return `${a}${b}`.toUpperCase() || '?'
+
+  const scale = Math.min(widthPx / PREVIEW_WIDTH, heightPx / PREVIEW_HEIGHT)
+  const offsetX = (widthPx - PREVIEW_WIDTH * scale) / 2
+  const offsetY = (heightPx - PREVIEW_HEIGHT * scale) / 2
+
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute top-0 left-0 origin-top-left"
+      style={{
+        width: PREVIEW_WIDTH,
+        height: PREVIEW_HEIGHT,
+        transform: `translate(${offsetX}px, ${offsetY}px) scale(${scale})`,
+      }}
+    >
+      <Component />
+    </div>
+  )
 }
 
 export type MiniProps = {
@@ -33,6 +48,8 @@ export type MiniProps = {
   index: number
   isActive: boolean
   tooltipsDisabled: boolean
+  widthPx: number
+  heightPx: number
   onSegmentPointerDown: (event: PointerEvent<HTMLButtonElement>) => void
   onSelectIndex: (index: number) => void
 }
@@ -42,6 +59,8 @@ function MiniImpl({
   index,
   isActive,
   tooltipsDisabled,
+  widthPx,
+  heightPx,
   onSegmentPointerDown,
   onSelectIndex,
 }: MiniProps) {
@@ -55,85 +74,37 @@ function MiniImpl({
         render={
           <button
             type="button"
-            className={`absolute top-0 box-border flex h-full min-w-0 cursor-pointer items-center justify-center overflow-hidden border px-0.5 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black ${
+            className={`absolute top-0 z-0 box-border flex h-full min-w-0 cursor-pointer items-center justify-center overflow-hidden border px-0.5 transition-colors focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-black ${
               tooltipsDisabled ? '' : 'hover:border-neutral-500 '
             }${
               isActive
                 ? 'border-blue-500 bg-blue-200'
-                : 'border-neutral-300 bg-neutral-100'
+                : 'border-[#444] bg-neutral-100'
             }`}
             style={{
               left: `${slide.left}%`,
               width: `${slide.width}%`,
             }}
           >
-            <span
-              aria-hidden
-              className={`pointer-events-none select-none font-mono font-semibold leading-none tracking-tight text-xs ${
-                isActive ? 'text-blue-950' : 'text-neutral-700'
-              }`}
-            >
-              {initialsFromLabel(slide.label)}
-            </span>
+            <SlidePreview
+              Component={slide.Component}
+              widthPx={widthPx}
+              heightPx={heightPx}
+            />
           </button>
         }
         onPointerDown={onSegmentPointerDown}
         onClick={handleClick}
-        aria-label={`Go to ${slide.label}`}
+        aria-label={`Go to slide ${index + 1}: ${slide.title}`}
         aria-pressed={isActive}
         delay={80}
         disabled={tooltipsDisabled}
       />
-      <TooltipContent>{slide.label}</TooltipContent>
+      <TooltipContent className="max-w-xs break-all">
+        {slide.title}
+      </TooltipContent>
     </Tooltip>
   )
 }
 
 export const Mini = memo(MiniImpl)
-
-export type MiniAddProps = {
-  left: number
-  width: number
-  tooltipsDisabled: boolean
-  onSegmentPointerDown: (event: PointerEvent<HTMLButtonElement>) => void
-  onAddSlide: () => void
-}
-
-function MiniAddImpl({
-  left,
-  tooltipsDisabled,
-  onSegmentPointerDown,
-  onAddSlide,
-}: MiniAddProps) {
-  const handleClick = useCallback(() => {
-    onAddSlide()
-  }, [onAddSlide])
-
-  return (
-    <Tooltip disabled={tooltipsDisabled}>
-      <TooltipTrigger
-        render={
-          <button
-            type="button"
-            className={`absolute ml-0.5 top-0 box-border flex h-full aspect-square min-w-0 cursor-pointer items-center justify-center border border-neutral-300 bg-neutral-100 text-neutral-600 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black ${
-              tooltipsDisabled ? '' : 'hover:border-neutral-500 '
-            }`}
-            style={{
-              left: `${left}%`,
-            }}
-          >
-            <Plus className="size-3 shrink-0 stroke-[2.25]" aria-hidden />
-          </button>
-        }
-        onPointerDown={onSegmentPointerDown}
-        onClick={handleClick}
-        aria-label="Add slide"
-        delay={80}
-        disabled={tooltipsDisabled}
-      />
-      <TooltipContent>Add slide</TooltipContent>
-    </Tooltip>
-  )
-}
-
-export const MiniAdd = memo(MiniAddImpl)

@@ -1,5 +1,19 @@
 @import 'tailwindcss';
 
+/* One slide per printed page, landscape, matching the on-screen 16:9 canvas. */
+@media print {
+  @page {
+    size: 13.333in 7.5in;
+    margin: 0;
+  }
+
+  /* Slides are entirely background-color driven; without this browsers omit them by default. */
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
 @layer utilities {
   .no-scrollbar {
     -ms-overflow-style: none;

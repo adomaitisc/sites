@@ -3,26 +3,8 @@ import { memo } from 'react'
 
 import { TooltipProvider } from '#/components/ui/tooltip'
 
-import { Mini, MiniAdd } from './mini'
+import { Mini } from './mini'
 import type { MinimapState, MinimapStaticLayout } from './types'
-
-function addSegmentLayout(slides: MinimapState['slides']): {
-  left: number
-  width: number
-} {
-  if (slides.length === 0) {
-    return { left: 0, width: 100 }
-  }
-
-  const last = slides[slides.length - 1]
-  const left = last.left + last.width
-  const avgWidth =
-    slides.reduce((acc, s) => acc + s.width, 0) / slides.length
-  const room = Math.max(0, 100 - left)
-  const width = Math.min(avgWidth, room)
-
-  return { left, width }
-}
 
 export type MinimapProps = {
   viewportRef: RefObject<HTMLDivElement | null>
@@ -34,7 +16,6 @@ export type MinimapProps = {
   onResumeTooltips: () => void
   onSegmentPointerDown: (event: PointerEvent<HTMLButtonElement>) => void
   onSelectIndex: (index: number) => void
-  onAddSlide?: () => void
 }
 
 function MinimapImpl({
@@ -47,7 +28,6 @@ function MinimapImpl({
   onResumeTooltips,
   onSegmentPointerDown,
   onSelectIndex,
-  onAddSlide,
 }: MinimapProps) {
   const {
     segmentHeightPx,
@@ -56,12 +36,10 @@ function MinimapImpl({
     thumbOverlayWidthPx,
   } = staticLayout
 
-  const addLayout = onAddSlide ? addSegmentLayout(minimap.slides) : null
-
   return (
     <nav
       aria-labelledby="gallery-minimap-heading"
-      className="relative left-1/2 shrink-0 w-screen -translate-x-1/2 pt-4"
+      className="relative left-1/2 shrink-0 w-screen -translate-x-1/2 pt-2 print:hidden"
       onPointerEnter={onResumeTooltips}
       onPointerMove={onResumeTooltips}
     >
@@ -85,19 +63,12 @@ function MinimapImpl({
                 index={index}
                 isActive={index === activeIndex}
                 tooltipsDisabled={tooltipsDisabled}
+                widthPx={(slide.width / 100) * trackWidthPx}
+                heightPx={segmentHeightPx}
                 onSegmentPointerDown={onSegmentPointerDown}
                 onSelectIndex={onSelectIndex}
               />
             ))}
-            {onAddSlide && addLayout ? (
-              <MiniAdd
-                left={addLayout.left}
-                width={addLayout.width}
-                tooltipsDisabled={tooltipsDisabled}
-                onSegmentPointerDown={onSegmentPointerDown}
-                onAddSlide={onAddSlide}
-              />
-            ) : null}
           </TooltipProvider>
         </div>
         <div

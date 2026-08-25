@@ -1,16 +1,19 @@
-export type ViewProps = {
-  itemCount: number
-}
+import type { ComponentType } from 'react'
+
+/** {@link import('./view').View} renders the fixed deck from {@link import('./slides').SLIDES}. */
+export type ViewProps = Record<string, never>
 
 export type GallerySlide = {
   id: string
   index: number
-  label: string
+  title: string
+  Component: ComponentType
 }
 
 export type MeasuredMinimapSlide = {
   id: string
-  label: string
+  title: string
+  Component: ComponentType
   left: number
   width: number
 }
@@ -19,7 +22,6 @@ export type MinimapState = {
   trackWidth: number
   viewportWidth: number
   slideSize: number
-  targetOffsets: Array<number>
   slides: Array<MeasuredMinimapSlide>
 }
 
@@ -32,5 +34,5 @@ export type MinimapLayout = {
   thumbOverlayWidthPx: number
 }
 
-/** Offset-independent minimap chrome; live track translate comes from the engine (imperative). */
+/** Offset-independent minimap chrome; live track translate comes from the rail's native scrollLeft (imperative). */
 export type MinimapStaticLayout = Omit<MinimapLayout, 'trackOffsetPx'>
