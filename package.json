@@ -2,6 +2,9 @@
   "name": "sites",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "imports": {
     "#/*": "./src/*"
   },
@@ -30,6 +33,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.577.0",
+    "nitro": "^3.0.260610-beta",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "tailwind-merge": "^3.0.2",
