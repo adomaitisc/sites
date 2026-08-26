@@ -8,10 +8,7 @@ import {
 } from '#/components/ui/tooltip'
 
 import type { MeasuredMinimapSlide } from './types'
-
-/** Reference canvas slides are designed against; the thumbnail scales a live render of the slide down to fit. */
-const PREVIEW_WIDTH = 1280
-const PREVIEW_HEIGHT = 720
+import { SLIDE_CANVAS_WIDTH, SLIDE_CANVAS_HEIGHT } from './utils'
 
 type SlidePreviewProps = {
   Component: ComponentType
@@ -24,17 +21,24 @@ function SlidePreview({ Component, widthPx, heightPx }: SlidePreviewProps) {
     return null
   }
 
-  const scale = Math.min(widthPx / PREVIEW_WIDTH, heightPx / PREVIEW_HEIGHT)
-  const offsetX = (widthPx - PREVIEW_WIDTH * scale) / 2
-  const offsetY = (heightPx - PREVIEW_HEIGHT * scale) / 2
+  const scale = Math.min(
+    widthPx / SLIDE_CANVAS_WIDTH,
+    heightPx / SLIDE_CANVAS_HEIGHT,
+  )
+  const offsetX = (widthPx - SLIDE_CANVAS_WIDTH * scale) / 2
+  const offsetY = (heightPx - SLIDE_CANVAS_HEIGHT * scale) / 2
 
   return (
     <div
       aria-hidden="true"
       className="pointer-events-none absolute top-0 left-0 origin-top-left"
       style={{
-        width: PREVIEW_WIDTH,
-        height: PREVIEW_HEIGHT,
+        width: SLIDE_CANVAS_WIDTH,
+        height: SLIDE_CANVAS_HEIGHT,
+        // `transform` (not `zoom`) here: at this extreme a downscale (thumbnails are a few
+        // percent of native size) laying out hairline borders directly aliases into a moire
+        // pattern, and unlike the main rail these tiles never re-scale during scroll — only the
+        // ancestor track's translate changes — so there's no per-frame repaint cost to save.
         transform: `translate(${offsetX}px, ${offsetY}px) scale(${scale})`,
       }}
     >

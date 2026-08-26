@@ -12,6 +12,12 @@
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
+
+  /* The print page is already sized to the slide canvas's native resolution; ignore whatever
+     scale the screen layout computed. */
+  .slide-canvas {
+    transform: none !important;
+  }
 }
 
 @layer utilities {

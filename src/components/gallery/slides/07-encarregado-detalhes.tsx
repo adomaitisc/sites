@@ -12,7 +12,7 @@ const STAGES = [
 
 export function EncarregadoDetalhes() {
   return (
-    <SlideLayout bg="paper" fg="ink" align="left" density="compact">
+    <SlideLayout bg="sabesp" fg="paper" align="left" density="compact">
       <SlideEyebrow>4 · Detalhes por etapa</SlideEyebrow>
       <SlideHeading>Jornada do encarregado</SlideHeading>
       <SlideList columns={2} items={STAGES} />

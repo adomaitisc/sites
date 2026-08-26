@@ -5,7 +5,6 @@ import { Objetivo } from './02-objetivo'
 import { ConceitoCentral } from './03-conceito-central'
 import { FluxoGeral } from './04-fluxo-geral'
 import { InicioPlanejamento } from './05-inicio-planejamento'
-import { EncarregadoJornada } from './06-encarregado-jornada'
 import { EncarregadoDetalhes } from './07-encarregado-detalhes'
 import { Almoxarife } from './08-almoxarife'
 import { Qualidade } from './09-qualidade'
@@ -38,11 +37,6 @@ export const SLIDES: ReadonlyArray<SlideDefinition> = [
     id: 'inicio-planejamento',
     title: 'Início — Planejamento',
     Component: InicioPlanejamento,
-  },
-  {
-    id: 'encarregado-jornada',
-    title: 'Encarregado — jornada',
-    Component: EncarregadoJornada,
   },
   {
     id: 'encarregado-detalhes',

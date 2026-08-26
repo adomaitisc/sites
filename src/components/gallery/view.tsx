@@ -7,8 +7,6 @@ import {
   useRef,
   useState,
 } from 'react'
-import { useHotkey } from '@tanstack/react-hotkeys'
-
 import { Frame } from './frame'
 import { Minimap } from './minimap'
 import { Rail } from './rail'
@@ -277,12 +275,20 @@ export function View() {
     [],
   )
 
-  useHotkey('ArrowLeft', (event) => {
-    handleArrowNavigation(event, -1)
-  })
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'ArrowLeft') {
+        handleArrowNavigation(event, -1)
+      } else if (event.key === 'ArrowRight') {
+        handleArrowNavigation(event, 1)
+      }
+    }
 
-  useHotkey('ArrowRight', (event) => {
-    handleArrowNavigation(event, 1)
+    window.addEventListener('keydown', onKeyDown)
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+    }
   })
 
   return (

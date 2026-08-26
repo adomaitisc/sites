@@ -6,6 +6,14 @@ import type {
   MinimapStaticLayout,
 } from './types'
 
+/**
+ * Slides are authored once at this native size (also the print page's pixel size at 96dpi:
+ * 13.333in x 7.5in) and scaled to fit wherever they're rendered — the full-size frame, the
+ * minimap thumbnails — so every element inside a slide stays proportional to the slide itself.
+ */
+export const SLIDE_CANVAS_WIDTH = 1280
+export const SLIDE_CANVAS_HEIGHT = 720
+
 export function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max)
 }
